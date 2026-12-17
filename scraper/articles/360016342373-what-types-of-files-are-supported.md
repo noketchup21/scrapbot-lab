@@ -1,7 +1,7 @@
 # What types of files are supported?
 
 Article URL: https://support.optisigns.com/hc/en-us/articles/360016342373-What-types-of-files-are-supported
-Last updated: 2026-12-04T20:39:49Z
+Last updated: 2026-12-17T15:34:44Z
 
 OptiSigns supports a wide range of files for playback. Follow **[this guide](https://support.optisigns.com/hc/en-us/articles/360016247974)** if you need to know how to upload files. All supported files are:
 

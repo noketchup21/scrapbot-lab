@@ -1,7 +1,7 @@
 # Samsung Smart Signage Platform (SSSP) Supported Model List
 
 Article URL: https://support.optisigns.com/hc/en-us/articles/17882306279315-Samsung-Smart-Signage-Platform-SSSP-Supported-Model-List
-Last updated: 2026-11-25T17:34:36Z
+Last updated: 2026-12-17T15:35:08Z
 
 Samsung Smart Signage Platform (SSSP) is built into most Samsung professional displays.
 

@@ -1,7 +1,7 @@
 # What happen if internet connection is lost?
 
 Article URL: https://support.optisigns.com/hc/en-us/articles/360016376793-What-happen-if-internet-connection-is-lost
-Last updated: 2026-12-10T14:31:15Z
+Last updated: 2026-12-17T15:40:44Z
 
 ### **OptiSigns is designed to handle offline playback:**
 

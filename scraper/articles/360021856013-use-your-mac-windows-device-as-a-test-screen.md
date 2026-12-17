@@ -1,7 +1,7 @@
 # Use Your Mac/Windows Device as a Test Screen
 
 Article URL: https://support.optisigns.com/hc/en-us/articles/360021856013-Use-Your-Mac-Windows-Device-as-a-Test-Screen
-Last updated: 2026-11-25T18:04:23Z
+Last updated: 2026-12-17T15:36:09Z
 
 ### Are you looking for a quick and easy way to test out OptiSigns during your trial or before pushing to your main screens?
 

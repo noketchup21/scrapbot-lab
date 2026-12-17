@@ -66,6 +66,16 @@ def list_documents(client, store):
     return documents, to_delete
 
 
+def article_status(existing, article, chunks):
+    """Return "added", "updated" or "skipped" for one article."""
+    if not existing:
+        return "added"
+    same_hash = all(get_metadata(doc, "content_hash") == article["hash"] for doc in existing)
+    if same_hash and len(existing) == len(chunks):
+        return "skipped"
+    return "updated"
+
+
 def upload_chunk(client, store, file_name, text, metadata):
     client.file_search_stores.upload_to_file_search_store(
         file_search_store_name=store,
@@ -140,12 +150,12 @@ def main():
         chunks = chunk_article(article)
         existing = documents.get(article["id"], [])
 
-        same_hash = all(get_metadata(doc, "content_hash") == article["hash"] for doc in existing)
-        if existing and same_hash and len(existing) == len(chunks):
+        status = article_status(existing, article, chunks)
+        if status == "skipped":
             skipped += 1
             continue
 
-        if existing:
+        if status == "updated":
             updated += 1
             old_documents.extend(existing)
         else:

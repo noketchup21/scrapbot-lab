@@ -1,7 +1,7 @@
 # How to add a Microsoft 365 Excel Spreadsheet as a DataSource for OptiSync
 
 Article URL: https://support.optisigns.com/hc/en-us/articles/29863080711059-How-to-add-a-Microsoft-365-Excel-Spreadsheet-as-a-DataSource-for-OptiSync
-Last updated: 2026-11-25T17:58:08Z
+Last updated: 2026-12-17T15:38:25Z
 
 #### Using our new OptiSync feature in Designer, you can add your Google Sheets to your DataSources and apply to your designs or our prebuilt Repeater Templates or Components. To learn more about OptiSync, please visit our guide [**here**](https://support.optisigns.com/hc/en-us/articles/29217646663187).
 

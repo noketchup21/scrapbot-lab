@@ -1,7 +1,7 @@
 # How to get the most out of your Digital Signs
 
 Article URL: https://support.optisigns.com/hc/en-us/articles/25607930101907-How-to-get-the-most-out-of-your-Digital-Signs
-Last updated: 2026-12-04T20:39:42Z
+Last updated: 2026-12-17T15:37:23Z
 
 Here is a quick list of ideas and things you can achieve with OptiSigns to get the most out of your digital signs:
 
