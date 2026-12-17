@@ -1,0 +1,6 @@
+.venv
+.env
+*.pdf
+**/__pycache__
+scraper/articles
+.git

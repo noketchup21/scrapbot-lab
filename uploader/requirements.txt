@@ -1,0 +1,3 @@
+google-genai>=1.50
+tiktoken>=0.7
+python-dotenv>=1.0
