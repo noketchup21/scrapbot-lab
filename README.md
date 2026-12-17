@@ -83,7 +83,7 @@ article from the store, and the next `python main.py` reports `added=1`.
 on GitHub Actions (it can also be started by hand from the Actions tab). It needs the secret
 `GEMINI_API_KEY` and the variable `GEMINI_FILE_SEARCH_STORE`.
 
-Job logs: **TODO: paste the link to a run of daily-sync here**
+Job logs: https://github.com/noketchup21/scrapbot-lab/actions/runs/50099071166
 
 ## Sanity check
 
