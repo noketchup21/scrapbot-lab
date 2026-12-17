@@ -1,116 +1,111 @@
-"""Split a scraped Markdown article into self-contained chunks.
-
-Every chunk starts with the article title and its "Article URL:" line, so whichever chunk
-file_search retrieves, the assistant can still cite the source URL.
-"""
-from __future__ import annotations
-
 import hashlib
 import re
-from dataclasses import dataclass
-from pathlib import Path
 
 import tiktoken
 
-ENC = tiktoken.get_encoding("o200k_base")
-# Whole chunk, header included. Gemini caps chunks at 512 tokens; its tokenizer differs
-# from tiktoken, so keep a margin.
-MAX_CHUNK_TOKENS = 450
+# Gemini allows at most 512 tokens per chunk. We count tokens with tiktoken, which is
+# not Gemini's tokenizer, so we stay a bit under the limit.
+MAX_TOKENS = 450
+
+encoding = tiktoken.get_encoding("o200k_base")
 
 
-def count_tokens(text: str) -> int:
-    return len(ENC.encode(text))
+def count_tokens(text):
+    return len(encoding.encode(text))
 
 
-@dataclass
-class Article:
-    article_id: str
-    slug: str
-    title: str
-    url: str
-    body: str
-    content_hash: str
-
-
-def parse_article(path: Path) -> Article:
-    """Read a file written by scraper.py: '# Title', 'Article URL: ...', 'Last updated: ...', body."""
+def read_article(path):
+    """Read a Markdown file written by scraper.py."""
     text = path.read_text(encoding="utf-8")
-    title = re.search(r"^# (.+)$", text, re.M).group(1).strip()
-    url = re.search(r"^Article URL: (\S+)$", text, re.M).group(1)
-    body = re.split(r"^Last updated: .*$", text, maxsplit=1, flags=re.M)[-1].strip()
-    return Article(
-        article_id=path.stem.split("-", 1)[0],
-        slug=path.stem,
-        title=title,
-        url=url,
-        body=body,
-        content_hash=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-    )
+    title = re.search(r"^# (.+)$", text, re.MULTILINE).group(1).strip()
+    url = re.search(r"^Article URL: (\S+)$", text, re.MULTILINE).group(1)
+    body = text.split("Last updated:", 1)[1].split("\n", 1)[1].strip()
+    return {
+        "id": path.stem.split("-")[0],
+        "name": path.stem,
+        "title": title,
+        "url": url,
+        "body": body,
+        "hash": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+    }
 
 
-def _blocks(text: str) -> list[str]:
-    """Split on blank lines, but never inside a ``` code fence."""
-    blocks, current, in_fence = [], [], False
+def split_sections(body):
+    """Split the body before every '## ' heading."""
+    sections = []
+    current = []
+    in_code = False
+    for line in body.split("\n"):
+        if line.strip().startswith("```"):
+            in_code = not in_code
+        if line.startswith("## ") and not in_code and current:
+            sections.append("\n".join(current))
+            current = []
+        current.append(line)
+    sections.append("\n".join(current))
+    return [s.strip() for s in sections if s.strip()]
+
+
+def split_paragraphs(text):
+    """Split on blank lines, but keep code blocks in one piece."""
+    paragraphs = []
+    current = []
+    in_code = False
     for line in text.split("\n"):
         if line.strip().startswith("```"):
-            in_fence = not in_fence
-        if not line.strip() and not in_fence:
+            in_code = not in_code
+        if line.strip() == "" and not in_code:
             if current:
-                blocks.append("\n".join(current))
+                paragraphs.append("\n".join(current))
                 current = []
         else:
             current.append(line)
     if current:
-        blocks.append("\n".join(current))
-    return blocks
+        paragraphs.append("\n".join(current))
+    return paragraphs
 
 
-def _sections(body: str) -> list[str]:
-    """Split before each '## ' heading (outside code fences)."""
-    sections, current, in_fence = [], [], False
-    for line in body.split("\n"):
-        if line.strip().startswith("```"):
-            in_fence = not in_fence
-        if line.startswith("## ") and not in_fence and current:
-            sections.append("\n".join(current).strip())
-            current = []
-        current.append(line)
-    if current:
-        sections.append("\n".join(current).strip())
-    return [s for s in sections if s]
+def cut_by_tokens(text, max_tokens):
+    tokens = encoding.encode(text)
+    pieces = []
+    for i in range(0, len(tokens), max_tokens):
+        pieces.append(encoding.decode(tokens[i:i + max_tokens]))
+    return pieces
 
 
-def _hard_split(text: str, max_tokens: int) -> list[str]:
-    tokens = ENC.encode(text)
-    return [ENC.decode(tokens[i:i + max_tokens]) for i in range(0, len(tokens), max_tokens)]
+def chunk_article(article):
+    """Split an article into chunks of at most MAX_TOKENS.
 
+    Every chunk starts with the title and the "Article URL:" line, so the bot can
+    cite the article no matter which chunk it finds.
+    """
+    header = f"# {article['title']}\nArticle URL: {article['url']}\n\n"
+    limit = MAX_TOKENS - count_tokens(header)
 
-def _pack(units: list[str], max_tokens: int, sep: str) -> list[str]:
-    """Greedily join consecutive units while the result stays under max_tokens."""
-    packed: list[str] = []
-    for unit in units:
-        if packed and count_tokens(packed[-1] + sep + unit) <= max_tokens:
-            packed[-1] += sep + unit
-        else:
-            packed.append(unit)
-    return packed
-
-
-def chunk_article(article: Article, max_tokens: int = MAX_CHUNK_TOKENS) -> list[str]:
-    """Heading-aware chunks: whole '##' sections where possible, paragraphs when a section is too long."""
-    header = f"# {article.title}\nArticle URL: {article.url}\n\n"
-    max_tokens -= count_tokens(header)  # budget left for the body
-    units: list[str] = []
-    for section in _sections(article.body):
-        if count_tokens(section) <= max_tokens:
-            units.append(section)
+    # Whole sections when they fit, otherwise paragraphs
+    pieces = []
+    for section in split_sections(article["body"]):
+        if count_tokens(section) <= limit:
+            pieces.append(section)
             continue
-        heading = section.split("\n", 1)[0] if section.startswith("## ") else ""
-        parts: list[str] = []
-        for block in _blocks(section):
-            parts += [block] if count_tokens(block) <= max_tokens else _hard_split(block, max_tokens)
-        packed = _pack(parts, max_tokens, "\n\n")
-        # Continuation pieces keep the section heading so they still make sense alone.
-        units += [packed[0]] + [f"{heading} (continued)\n\n{p}" if heading else p for p in packed[1:]]
+        for paragraph in split_paragraphs(section):
+            if count_tokens(paragraph) <= limit:
+                pieces.append(paragraph)
+            else:
+                pieces.extend(cut_by_tokens(paragraph, limit))
 
-    return [header + body for body in _pack(units, max_tokens, "\n\n")]
+    # Put pieces together until a chunk is full
+    chunks = []
+    current = ""
+    for piece in pieces:
+        if current == "":
+            current = piece
+        elif count_tokens(current + "\n\n" + piece) <= limit:
+            current = current + "\n\n" + piece
+        else:
+            chunks.append(current)
+            current = piece
+    if current:
+        chunks.append(current)
+
+    return [header + chunk for chunk in chunks]

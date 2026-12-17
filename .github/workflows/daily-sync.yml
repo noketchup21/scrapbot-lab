@@ -3,44 +3,23 @@ name: daily-sync
 on:
   schedule:
     - cron: "0 2 * * *"   # every day at 02:00 UTC
-  workflow_dispatch:       # "Run workflow" button for a manual run
+  workflow_dispatch:
 
-concurrency:
-  group: daily-sync        # never two syncs at once (would upload duplicates)
-  cancel-in-progress: false
+# Never run two syncs at the same time, they would upload the same chunks twice
+concurrency: daily-sync
 
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build image
+      - name: Build Docker image
         run: docker build -t kb-sync .
 
-      - name: Run job (scrape -> upload delta)
-        shell: bash        # bash -eo pipefail: a failing job fails the step despite `tee`
+      - name: Run job
         env:
           API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_FILE_SEARCH_STORE: ${{ vars.GEMINI_FILE_SEARCH_STORE }}
-        run: |
-          docker run --rm -e API_KEY -e GEMINI_FILE_SEARCH_STORE kb-sync 2>&1 | tee job.log
-
-      - name: Summary
-        if: always()
-        run: |
-          {
-            echo "### Daily sync"
-            echo '```'
-            grep -E "Scraped|Articles:|Embedded:|Done in|ERROR" job.log || echo "no summary lines"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload log artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: job-log-${{ github.run_number }}
-          path: job.log
-          retention-days: 30
+        run: docker run --rm -e API_KEY -e GEMINI_FILE_SEARCH_STORE kb-sync

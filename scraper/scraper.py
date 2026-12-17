@@ -1,62 +1,75 @@
-from __future__ import annotations
+"""Download the OptiSigns help center articles and save each one as a Markdown file.
 
+    python scraper/scraper.py             all articles
+    python scraper/scraper.py --limit 40  only the first 40
+"""
 import argparse
 import logging
 import re
+import time
 from pathlib import Path
 
 import requests
 from bs4 import BeautifulSoup
 from markdownify import markdownify
 
-BASE_URL = "https://support.optisigns.com"
-API_URL = f"{BASE_URL}/api/v2/help_center/en-us/articles.json"
+API_URL = "https://support.optisigns.com/api/v2/help_center/en-us/articles.json"
+OUTPUT_DIR = Path(__file__).parent / "articles"
 
-log = logging.getLogger("scraper")
-
-
-# ---------------------------------------------------------------- fetch
-def fetch_articles(limit: int | None = None) -> list[dict]:
-    """Return published articles from the Zendesk Help Center API, following pagination."""
-    articles: list[dict] = []
-    url: str | None = f"{API_URL}?per_page=100"
-    with requests.Session() as session:
-        while url and (limit is None or len(articles) < limit):
-            resp = session.get(url, timeout=30)
-            resp.raise_for_status()
-            data = resp.json()
-            articles += [a for a in data["articles"] if not a.get("draft")]
-            url = data.get("next_page")
-    return articles[:limit] if limit else articles
+logger = logging.getLogger("scraper")
 
 
-# ---------------------------------------------------------------- clean + convert
-def clean_html(html: str) -> str:
-    """Strip presentation-only markup so the Markdown converter sees plain structure."""
+def fetch_articles(limit=None):
+    articles = []
+    url = API_URL + "?per_page=100"
+    while url:
+        response = requests.get(url, timeout=30)
+        # Zendesk answers 429 when we call it too often, and says how long to wait
+        while response.status_code == 429:
+            wait = int(response.headers.get("Retry-After", 60))
+            logger.info("Rate limited, waiting %d seconds", wait)
+            time.sleep(wait)
+            response = requests.get(url, timeout=30)
+        response.raise_for_status()
+        data = response.json()
+
+        for article in data["articles"]:
+            if not article["draft"]:
+                articles.append(article)
+
+        if limit and len(articles) >= limit:
+            return articles[:limit]
+        url = data["next_page"]
+    return articles
+
+
+def clean_html(html):
     soup = BeautifulSoup(html or "", "html.parser")
 
-    for tag in soup(["script", "style", "noscript"]):
+    for tag in soup.find_all(["script", "style", "noscript"]):
         tag.decompose()
 
-    # Embedded videos/designs (YouTube, Canva, Wistia) are dropped by markdownify: keep them as links.
+    # markdownify drops embedded videos, so we turn them into links
     for tag in soup.find_all(["iframe", "video"]):
-        src = tag.get("src") or (tag.find("source") or {}).get("src")
-        if src:
-            if src.startswith("//"):
-                src = "https:" + src
-            link = soup.new_tag("a", href=src)
-            link.string = f"Embedded video: {src}"
-            para = soup.new_tag("p")
-            para.append(link)
-            tag.replace_with(para)
-        else:
+        src = tag.get("src")
+        if not src and tag.find("source"):
+            src = tag.find("source").get("src")
+        if not src:
             tag.decompose()
+            continue
+        if src.startswith("//"):
+            src = "https:" + src
 
-    # Purely decorative wrappers: keep their text, drop the tag.
+        link = soup.new_tag("a", href=src)
+        link.string = "Embedded video: " + src
+        paragraph = soup.new_tag("p")
+        paragraph.append(link)
+        tag.replace_with(paragraph)
+
     for tag in soup.find_all(["span", "font"]):
         tag.unwrap()
 
-    # Paragraphs inside table cells would break Markdown table rows.
+    # A <p> inside a table cell breaks the Markdown table row
     for cell in soup.find_all(["td", "th"]):
         for p in cell.find_all("p"):
             p.insert_after(soup.new_tag("br"))
@@ -65,58 +78,45 @@ def clean_html(html: str) -> str:
     return str(soup)
 
 
-def html_to_markdown(html: str) -> str:
-    md = markdownify(
-        clean_html(html),
-        heading_style="ATX",       # "## Heading" instead of underlined headings
-        bullets="-",
-        escape_underscores=False,  # keep file_names / snake_case readable
-    )
+def html_to_markdown(html):
+    md = markdownify(clean_html(html), heading_style="ATX", bullets="-", escape_underscores=False)
     md = md.replace("\xa0", " ")
-    md = re.sub(r"[ \t]+\n", "\n", md)   # trailing spaces
-    md = re.sub(r"\n{3,}", "\n\n", md)   # collapse blank lines
+    md = re.sub(r"[ \t]+\n", "\n", md)
+    md = re.sub(r"\n{3,}", "\n\n", md)
     return md.strip()
 
 
-def article_to_markdown(article: dict) -> str:
-    """Full document: title + source URL (the bot cites 'Article URL:' lines) + body."""
-    header = (
+def article_to_markdown(article):
+    # The bot cites the "Article URL:" line in its answers
+    return (
         f"# {article['title']}\n\n"
         f"Article URL: {article['html_url']}\n"
-        f"Last updated: {article['updated_at']}\n"
+        f"Last updated: {article['updated_at']}\n\n"
+        f"{html_to_markdown(article['body'])}\n"
     )
-    return f"{header}\n{html_to_markdown(article['body'])}\n"
 
 
-def slugify(article: dict) -> str:
-    """'https://.../articles/123-How-to-Foo' -> '123-how-to-foo' (id keeps it unique)."""
-    tail = article["html_url"].rstrip("/").rsplit("/", 1)[-1]
-    slug = re.sub(r"[^a-z0-9]+", "-", tail.lower()).strip("-")
-    return slug or str(article["id"])
+def make_filename(article):
+    # ".../articles/123-How-to-Foo" -> "123-how-to-foo.md"
+    last_part = article["html_url"].rstrip("/").split("/")[-1]
+    slug = re.sub(r"[^a-z0-9]+", "-", last_part.lower()).strip("-")
+    return slug + ".md"
 
 
-# ---------------------------------------------------------------- save
-def save_articles(articles: list[dict], out_dir: Path) -> list[Path]:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    paths = []
-    for article in articles:
-        path = out_dir / f"{slugify(article)}.md"
-        path.write_text(article_to_markdown(article), encoding="utf-8")
-        paths.append(path)
-    return paths
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--limit", type=int, default=None, help="max number of articles")
-    parser.add_argument("--out", type=Path, default=Path(__file__).parent / "articles", help="output folder")
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--limit", type=int, help="only download this many articles")
     args = parser.parse_args()
-
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
     articles = fetch_articles(args.limit)
-    log.info("Fetched %d articles", len(articles))
-    paths = save_articles(articles, args.out)
-    log.info("Saved %d Markdown files to %s", len(paths), args.out.resolve())
+    logger.info("Fetched %d articles", len(articles))
+
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    for article in articles:
+        path = OUTPUT_DIR / make_filename(article)
+        path.write_text(article_to_markdown(article), encoding="utf-8")
+    logger.info("Saved %d Markdown files to %s", len(articles), OUTPUT_DIR)
 
 
 if __name__ == "__main__":
